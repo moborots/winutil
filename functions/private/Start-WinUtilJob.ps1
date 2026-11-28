@@ -260,7 +260,7 @@ function Start-WinUtilJob {
             # context and stack without counting it twice; unrelated earlier errors do not qualify.
             $errorAlreadyReported = $jobError.Exception.Data["WinUtilErrorReported"] -eq $true
             Write-WinUtilErrorRecord -ErrorRecord $jobError -Component $JobName -Context "$JobName failed after $($jobClock.ElapsedMilliseconds) ms" -DetailOnly:$errorAlreadyReported
-            Write-WinUtilJobBanner -Message "$JobLabel failed: $($_.Exception.Message)" -Level "ERROR"
+            Write-WinUtilJobBanner -Message "$JobLabel failed: $($jobError.Exception.Message)" -Level "ERROR"
             Step-WinUtilJob -Status "$JobName failed" -Percent 100 -State "Error" -Overlay "warning"
         } finally {
             $jobResult = [pscustomobject]@{
@@ -323,6 +323,13 @@ function Start-WinUtilJob {
         }
     } catch {
         $scheduleError = $_
+        if ($OnError) {
+            try {
+                & $OnError $scheduleError
+            } catch {
+                Write-WinUtilLog -Level "WARN" -Component $Name -Message "The optional job error handler failed while scheduling: $($_.Exception.Message)"
+            }
+        }
         try {
             Write-WinUtilErrorRecord -ErrorRecord $scheduleError -Component $Name -Context "Could not schedule $Name"
             $sync.LastJobResult = [pscustomobject]@{ Token = $jobToken; Errors = 1; Warnings = 0 }
