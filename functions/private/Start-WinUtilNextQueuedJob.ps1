@@ -33,8 +33,9 @@ function Start-WinUtilNextQueuedJob {
     }
 
     Write-WinUtilLog -Component $next.Name -Message "Starting queued $($next.Name) job."
+    $onError = if ($next.OnError) { [scriptblock]::Create($next.OnError) } else { $null }
     # FromQueue clears the handoff in the same lock that claims the slot, or when it refuses
-    Start-WinUtilJob -Name $next.Name -Description $next.Description -ScriptBlock ([scriptblock]::Create($next.ScriptBlock)) -Parameters $next.Parameters -DisableAppList:$next.DisableAppList -FromQueue
+    Start-WinUtilJob -Name $next.Name -Description $next.Description -ScriptBlock ([scriptblock]::Create($next.ScriptBlock)) -Parameters $next.Parameters -OnError $onError -DisableAppList:$next.DisableAppList -FromQueue
 }
 
 function Reset-WinUtilJobHandoff {

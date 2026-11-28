@@ -23,6 +23,9 @@ function Start-WinUtilJob {
         .PARAMETER Description
             Progress text shown while the job starts. Defaults to the job name.
 
+        .PARAMETER OnError
+            Optional worker-side handler that receives the terminating ErrorRecord after a job fails.
+
         .PARAMETER DisableAppList
             Greys out the app list for the duration, for jobs that change what is installed.
 
@@ -52,6 +55,8 @@ function Start-WinUtilJob {
         [hashtable]$Parameters = @{},
 
         [string]$Description,
+
+        [scriptblock]$OnError,
 
         [switch]$DisableAppList,
 
@@ -124,6 +129,7 @@ function Start-WinUtilJob {
                     Description = $Description
                     ScriptBlock = $ScriptBlock.ToString()
                     Parameters = $Parameters
+                    OnError = if ($OnError) { $OnError.ToString() } else { $null }
                     DisableAppList = [bool]$DisableAppList
                 })
                 $queuePosition = $sync.JobQueue.Count
@@ -186,6 +192,7 @@ function Start-WinUtilJob {
         # Rebuilt from its text inside the runspace: a scriptblock carries the session state it was
         # defined in, and recreating it there binds it to the worker. The handle is discarded,
         # printing it puts an IAsyncResult table on the console on every button press.
+        $jobOnError = if ($OnError) { $OnError.ToString() } else { $null }
         $null = Invoke-WPFRunspace -ParameterList @(
             ("JobName", $Name),
             ("JobLabel", $label),
@@ -194,9 +201,10 @@ function Start-WinUtilJob {
             ("JobRestoresAppList", [bool]$DisableAppList),
             ("JobWorkingArea", $jobWorkingArea),
             ("JobToken", $jobToken),
-            ("TimingStartIndex", $timingStartIndex)
+            ("TimingStartIndex", $timingStartIndex),
+            ("JobOnError", $jobOnError)
         ) -ScriptBlock {
-        param($JobName, $JobLabel, $JobBody, $JobParameters, $JobRestoresAppList, $JobWorkingArea, $JobToken, $TimingStartIndex)
+        param($JobName, $JobLabel, $JobBody, $JobParameters, $JobRestoresAppList, $JobWorkingArea, $JobToken, $TimingStartIndex, $JobOnError)
 
         # Marks this runspace as the one doing the work, so a pause holds here and not in
         # whoever asked for it
@@ -239,11 +247,20 @@ function Start-WinUtilJob {
             }
         } catch {
             $jobClock.Stop()
+            $jobError = $_
+            if (-not [string]::IsNullOrWhiteSpace($JobOnError)) {
+                try {
+                    $errorHandler = [scriptblock]::Create($JobOnError)
+                    & $errorHandler $jobError
+                } catch {
+                    Write-WinUtilLog -Level "WARN" -Component $JobName -Message "The optional job error handler failed: $($_.Exception.Message)"
+                }
+            }
             # A leaf that logs before rethrowing marks that exact exception. Preserve the outer
             # context and stack without counting it twice; unrelated earlier errors do not qualify.
-            $errorAlreadyReported = $_.Exception.Data["WinUtilErrorReported"] -eq $true
-            Write-WinUtilErrorRecord -ErrorRecord $_ -Component $JobName -Context "$JobName failed after $($jobClock.ElapsedMilliseconds) ms" -DetailOnly:$errorAlreadyReported
-            Write-WinUtilJobBanner -Message "$JobLabel failed: $($_.Exception.Message)" -Level "ERROR"
+            $errorAlreadyReported = $jobError.Exception.Data["WinUtilErrorReported"] -eq $true
+            Write-WinUtilErrorRecord -ErrorRecord $jobError -Component $JobName -Context "$JobName failed after $($jobClock.ElapsedMilliseconds) ms" -DetailOnly:$errorAlreadyReported
+            Write-WinUtilJobBanner -Message "$JobLabel failed: $($jobError.Exception.Message)" -Level "ERROR"
             Step-WinUtilJob -Status "$JobName failed" -Percent 100 -State "Error" -Overlay "warning"
         } finally {
             $jobResult = [pscustomobject]@{
@@ -306,6 +323,13 @@ function Start-WinUtilJob {
         }
     } catch {
         $scheduleError = $_
+        if ($OnError) {
+            try {
+                & $OnError $scheduleError
+            } catch {
+                Write-WinUtilLog -Level "WARN" -Component $Name -Message "The optional job error handler failed while scheduling: $($_.Exception.Message)"
+            }
+        }
         try {
             Write-WinUtilErrorRecord -ErrorRecord $scheduleError -Component $Name -Context "Could not schedule $Name"
             $sync.LastJobResult = [pscustomobject]@{ Token = $jobToken; Errors = 1; Warnings = 0 }

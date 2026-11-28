@@ -7,7 +7,7 @@ BeforeAll {
     . (Join-Path $script:repoRoot "functions\public\Invoke-WPFButton.ps1")
 
     function Start-WinUtilJob {
-        param([string]$Name, [scriptblock]$ScriptBlock, [hashtable]$Parameters)
+        param([string]$Name, [scriptblock]$ScriptBlock, [hashtable]$Parameters, [scriptblock]$OnError)
     }
     function Step-WinUtilJob {
         param([string]$Status, [int]$Percent, [string]$State, [string]$Overlay, [switch]$Hide)
@@ -48,6 +48,7 @@ Describe "Work button preflight" {
                 Name = $Name
                 ScriptBlock = $ScriptBlock
                 Parameters = $Parameters
+                OnError = $OnError
             }
         }
     }
@@ -55,6 +56,14 @@ Describe "Work button preflight" {
     AfterEach {
         Remove-Variable -Name sync -Scope Script -ErrorAction SilentlyContinue
         Remove-Variable -Name capturedJob -Scope Script -ErrorAction SilentlyContinue
+    }
+
+    It "passes a tab-local error reporter to the shared job layer for Optimization actions" {
+        Invoke-WPFButton -Button "WPFOptStartupRefresh"
+
+        $script:capturedJob.OnError | Should -Not -BeNullOrEmpty
+        $script:capturedJob.OnError.ToString() | Should -Match "WPFOptOutput"
+        $script:capturedJob.OnError.ToString() | Should -Match "WPFOptStatus"
     }
 
     It "lets feature installation validate its selection before starting a job" {

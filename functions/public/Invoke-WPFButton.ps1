@@ -54,20 +54,48 @@ function Invoke-WPFButton {
     $optimizationState = $null
     $optimizationBackupPath = $null
     $optimizationPreviewOnly = $false
+    $optimizationErrorHandler = $null
     if ($Button -like "WPFOpt*") {
-        if ($Button -eq "WPFOptExperienceApply") {
-            $optimizationSetting = [string]$sync.WPFOptExperienceSetting.SelectedItem.Tag
-            $optimizationState = [string]$sync.WPFOptExperienceState.SelectedItem.Tag
-            # Apply always creates a fresh timestamped restore point. The path field is reserved for browsing/restoring a prior backup.
-            $optimizationBackupPath = $null
-            $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
-        } elseif ($Button -eq "WPFOptExperienceRestore") {
-            $optimizationBackupPath = [string]$sync.WPFOptBackupPath.Text
+        $optimizationErrorHandler = {
+            param($ErrorRecord)
+            $errorText = $ErrorRecord.Exception.Message
+            if ([string]::IsNullOrWhiteSpace($errorText)) { $errorText = $ErrorRecord.ToString() }
+            $status = "Failed: $errorText"
+            Invoke-WPFUIThread -Async -Parameters @{ Text = $errorText; Status = $status } -ScriptBlock {
+                param($Text, $Status)
+                if ($sync.WPFOptOutput) { $sync.WPFOptOutput.Text = $Text }
+                if ($sync.WPFOptStatus) { $sync.WPFOptStatus.Text = $Status }
+                if ($sync.WPFOptProgress) {
+                    $sync.WPFOptProgress.IsIndeterminate = $false
+                    $sync.WPFOptProgress.Value = 0
+                }
+            }
+        }
+        switch -Exact ($Button) {
+            "WPFOptExperienceApply" {
+                $optimizationSetting = [string]$sync.WPFOptExperienceSetting.SelectedItem.Tag
+                $optimizationState = [string]$sync.WPFOptExperienceState.SelectedItem.Tag
+                # Apply always creates a fresh timestamped restore point.
+                $optimizationBackupPath = $null
+                $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
+            }
+            "WPFOptExperienceRestore" {
+                $optimizationBackupPath = [string]$sync.WPFOptBackupPath.Text
+                $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
+            }
+            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairSFCScan" } {
+                $optimizationPreviewOnly = [bool]$sync.WPFOptRepairPreviewOnly.IsChecked
+            }
+            { $_ -in "WPFOptNetworkFlushDNS", "WPFOptNetworkResetWinsock", "WPFOptNetworkResetTCPIP" } {
+                $optimizationPreviewOnly = [bool]$sync.WPFOptNetworkPreviewOnly.IsChecked
+            }
         }
 
-        $confirmationText = switch ($Button) {
-            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairDISMCheckHealth", "WPFOptRepairDISMScanHealth", "WPFOptRepairSFCScan" } {
-                "Windows repair tools will inspect or repair system files. This can take several minutes. Continue?"
+        $confirmationText = switch -Exact ($Button) {
+            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairSFCScan" } {
+                if (-not $optimizationPreviewOnly) {
+                    "RestoreHealth and SFC can modify Windows system files and may take several minutes. Continue?"
+                }
             }
             "WPFOptExperienceApply" {
                 if (-not $optimizationPreviewOnly) {
@@ -75,16 +103,22 @@ function Invoke-WPFButton {
                 }
             }
             "WPFOptExperienceRestore" {
-                "Restore Windows experience registry values from the selected backup file?"
+                if (-not $optimizationPreviewOnly) {
+                    "Restore Windows experience registry values from the selected backup file?"
+                }
             }
             "WPFOptNetworkFlushDNS" {
-                "Clear the local DNS resolver cache?"
+                if (-not $optimizationPreviewOnly) { "Clear the local DNS resolver cache?" }
             }
             "WPFOptNetworkResetWinsock" {
-                "Reset the Winsock catalog? Some network applications may need restarting."
+                if (-not $optimizationPreviewOnly) {
+                    "Reset the Winsock catalog? Some network applications may need restarting."
+                }
             }
             "WPFOptNetworkResetTCPIP" {
-                "Reset TCP/IP settings? A restart may be required and custom network settings may be affected."
+                if (-not $optimizationPreviewOnly) {
+                    "Reset TCP/IP settings? A restart may be required and static IP settings may be affected."
+                }
             }
         }
         if (-not [string]::IsNullOrWhiteSpace($confirmationText)) {
@@ -119,7 +153,7 @@ function Invoke-WPFButton {
         if ($Button -eq "WPFInstallUpgrade") {
             $jobParameters.ManagerPreference = $sync.preferences.packagemanager
         }
-        Start-WinUtilJob -Name (Get-WinUtilButtonLabel -Button $Button) -QueueIfBusy -Parameters $jobParameters -ScriptBlock {
+        Start-WinUtilJob -Name (Get-WinUtilButtonLabel -Button $Button) -QueueIfBusy -Parameters $jobParameters -OnError $optimizationErrorHandler -ScriptBlock {
             param($Button, $UpdatesDisableConfirmed, $ManagerPreference, $OptimizationSetting, $OptimizationState, $OptimizationBackupPath, $OptimizationPreviewOnly)
 
             Invoke-WPFButtonAction -Button $Button -UpdatesDisableConfirmed:$UpdatesDisableConfirmed -ManagerPreference $ManagerPreference -OptimizationSetting $OptimizationSetting -OptimizationState $OptimizationState -OptimizationBackupPath $OptimizationBackupPath -OptimizationPreviewOnly:$OptimizationPreviewOnly

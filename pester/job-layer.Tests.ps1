@@ -198,6 +198,31 @@ Describe "Start-WinUtilJob" {
         Remove-Variable -Name activeJobAtQueueTime -Scope Script -ErrorAction SilentlyContinue
     }
 
+    It "passes the optional error handler to the worker and invokes it when the body fails" {
+        $script:reportedError = $null
+        $handler = {
+            param($ErrorRecord)
+            $script:reportedError = $ErrorRecord.Exception.Message
+        }
+
+        Start-WinUtilJob -Name "Example" -OnError $handler -ScriptBlock { } | Out-Null
+        $script:capturedRunspaceArgs["JobOnError"] | Should -Be $handler.ToString()
+
+        $workerParameters = @{
+            JobName = "Example"
+            JobLabel = "Example"
+            JobBody = 'throw "boom"'
+            JobParameters = @{}
+            JobRestoresAppList = $false
+            JobWorkingArea = $null
+            JobToken = $script:capturedRunspaceArgs["JobToken"]
+            JobOnError = $script:capturedRunspaceArgs["JobOnError"]
+        }
+        & $script:capturedRunspaceBody @workerParameters
+
+        $script:reportedError | Should -Be "boom"
+    }
+
     It "claims the busy state before the work is queued" {
         Start-WinUtilJob -Name "Example" -ScriptBlock { } | Out-Null
 
@@ -1024,6 +1049,20 @@ Describe "Job queue" {
         Should -Invoke -CommandName Show-WinUtilMessage -Times 1 -Exactly -ParameterFilter {
             $Message -like "Queued operations is still running*"
         }
+    }
+
+    It "preserves the optional error handler when a queued job starts" {
+        $handler = { param($ErrorRecord) $null = $ErrorRecord }
+        $script:sync.ActiveJob = "Running"
+
+        Start-WinUtilJob -Name "Optimization" -QueueIfBusy -OnError $handler -ScriptBlock { } | Out-Null
+
+        $script:sync.JobQueue[0].OnError | Should -Be $handler.ToString()
+        $script:sync.ActiveJob = $null
+        $script:sync.JobHandoff = $true
+        Start-WinUtilNextQueuedJob
+
+        $script:started[0].Args["JobOnError"] | Should -Be $handler.ToString()
     }
 
     It "holds the slot for the queue after a job ends and hands it to the head" {
