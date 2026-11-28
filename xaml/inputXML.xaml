@@ -2510,24 +2510,34 @@
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <Border Style="{StaticResource BorderStyle}" Padding="14" Margin="5">
                                     <StackPanel>
-                                        <TextBlock Text="Windows Repair" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MainForegroundColor}"/>
-                                        <TextBlock Text="DISM and SFC can take several minutes. Run only the repair you intend to use."
+                                        <TextBlock Text="Windows Health Check" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MainForegroundColor}"/>
+                                        <TextBlock Text="DISM CheckHealth and ScanHealth are read-only diagnostics. They inspect the component store and do not repair system files."
                                                    Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{DynamicResource MainForegroundColor}"/>
                                         <WrapPanel>
                                             <Button Name="WPFOptRepairDISMCheckHealth" Content="DISM CheckHealth" Margin="3" Padding="8"/>
                                             <Button Name="WPFOptRepairDISMScanHealth" Content="DISM ScanHealth" Margin="3" Padding="8"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="Requires Administrator privileges. These checks do not change Windows system files."
+                                                   FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="3,8,3,0"
+                                                   Foreground="{DynamicResource MainForegroundColor}"/>
+                                        <Separator Margin="0,12,0,12"/>
+                                        <TextBlock Text="Windows Repair" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MainForegroundColor}"/>
+                                        <TextBlock Text="RestoreHealth and SFC can modify Windows system files. Run only after reviewing the confirmation."
+                                                   Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{DynamicResource MainForegroundColor}"/>
+                                        <WrapPanel>
                                             <Button Name="WPFOptRepairDISMRestoreHealth" Content="DISM RestoreHealth" Margin="3" Padding="8"/>
                                             <Button Name="WPFOptRepairSFCScan" Content="SFC /scannow" Margin="3" Padding="8"/>
                                         </WrapPanel>
-                                        <TextBlock Text="Requires Administrator privileges. RestoreHealth and SFC may modify Windows system files."
-                                                   FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="3,8,3,0"
+                                        <CheckBox Name="WPFOptRepairPreviewOnly" Content="Preview only (show planned command; do not run)" Margin="4,8,4,4"/>
+                                        <TextBlock Text="Actual repair requires Administrator privileges. Preview does not start DISM or SFC."
+                                                   FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="3,4,3,0"
                                                    Foreground="{DynamicResource MainForegroundColor}"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource BorderStyle}" Padding="14" Margin="5">
                                     <StackPanel>
                                         <TextBlock Text="Windows Experience" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MainForegroundColor}"/>
-                                        <TextBlock Text="Adjust a small set of Explorer and recommendation preferences. A JSON backup is saved before applying changes."
+                                        <TextBlock Text="Adjust a small set of per-user Explorer and recommendation preferences. A JSON backup is saved before applying changes."
                                                    Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{DynamicResource MainForegroundColor}"/>
                                         <TextBlock Text="Setting" Margin="2,2,2,0" Foreground="{DynamicResource MainForegroundColor}"/>
                                         <ComboBox Name="WPFOptExperienceSetting" SelectedIndex="0" Margin="2" MinWidth="220">
@@ -2541,7 +2551,7 @@
                                             <ComboBoxItem Tag="Disable" Content="Disable / turn off"/>
                                             <ComboBoxItem Tag="Enable" Content="Enable / turn on"/>
                                         </ComboBox>
-                                        <CheckBox Name="OptimizationPreviewOnly" Content="Preview only (do not change registry)" Margin="4,8,4,4"/>
+                                        <CheckBox Name="OptimizationPreviewOnly" Content="Preview only (no registry changes; apply or restore)" Margin="4,8,4,4"/>
                                         <TextBlock Text="Backup file (filled automatically after applying)" Margin="2,5,2,0" Foreground="{DynamicResource MainForegroundColor}"/>
                                         <TextBox Name="WPFOptBackupPath" Margin="2" MinWidth="220"
                                                  Background="{DynamicResource MainBackgroundColor}" Foreground="{DynamicResource MainForegroundColor}"/>
@@ -2550,6 +2560,9 @@
                                             <Button Name="WPFOptBrowseBackup" Content="Browse backup..." Margin="3" Padding="8"/>
                                             <Button Name="WPFOptExperienceRestore" Content="Restore backup" Margin="3" Padding="8"/>
                                         </WrapPanel>
+                                        <TextBlock Text="These are current-user registry preferences. They are backed up before changes and do not disable security services or Windows Update."
+                                                   FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="3,8,3,0"
+                                                   Foreground="{DynamicResource MainForegroundColor}"/>
                                     </StackPanel>
                                 </Border>
                             </UniformGrid>
@@ -2557,14 +2570,15 @@
                             <Border Style="{StaticResource BorderStyle}" Padding="14" Margin="5">
                                 <StackPanel>
                                     <TextBlock Text="Network Repair" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MainForegroundColor}"/>
-                                    <TextBlock Text="These actions change local network state. Winsock and TCP/IP resets may require a restart and can affect custom network settings."
+                                    <TextBlock Text="These actions change local network state. TCP/IP reset can affect static IP settings; Winsock and TCP/IP resets may require a restart."
                                                Margin="0,6,0,10" TextWrapping="Wrap" Foreground="{DynamicResource MainForegroundColor}"/>
                                     <WrapPanel>
                                         <Button Name="WPFOptNetworkFlushDNS" Content="Flush DNS cache" Margin="3" Padding="8"/>
                                         <Button Name="WPFOptNetworkResetWinsock" Content="Reset Winsock" Margin="3" Padding="8"/>
                                         <Button Name="WPFOptNetworkResetTCPIP" Content="Reset TCP/IP" Margin="3" Padding="8"/>
                                     </WrapPanel>
-                                    <TextBlock Text="Requires Administrator privileges. No network adapter or DNS server settings are changed by these reset commands."
+                                    <CheckBox Name="WPFOptNetworkPreviewOnly" Content="Preview only (show planned network command; do not run)" Margin="4,8,4,4"/>
+                                    <TextBlock Text="Requires Administrator privileges. Preview only does not run commands. Actual reset operations require Administrator privileges."
                                                FontSize="11" FontStyle="Italic" TextWrapping="Wrap" Margin="3,8,3,0"
                                                Foreground="{DynamicResource MainForegroundColor}"/>
                                 </StackPanel>
@@ -2580,7 +2594,7 @@
                                     <TextBlock Text="Report / result" FontWeight="SemiBold" Margin="0,12,0,5"
                                                Foreground="{DynamicResource MainForegroundColor}"/>
                                     <TextBox Name="WPFOptOutput" Height="240" IsReadOnly="True" AcceptsReturn="True"
-                                             TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                              HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"
                                              Background="{DynamicResource MainBackgroundColor}"
                                              Foreground="{DynamicResource MainForegroundColor}"

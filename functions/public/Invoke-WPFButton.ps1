@@ -55,19 +55,31 @@ function Invoke-WPFButton {
     $optimizationBackupPath = $null
     $optimizationPreviewOnly = $false
     if ($Button -like "WPFOpt*") {
-        if ($Button -eq "WPFOptExperienceApply") {
-            $optimizationSetting = [string]$sync.WPFOptExperienceSetting.SelectedItem.Tag
-            $optimizationState = [string]$sync.WPFOptExperienceState.SelectedItem.Tag
-            # Apply always creates a fresh timestamped restore point. The path field is reserved for browsing/restoring a prior backup.
-            $optimizationBackupPath = $null
-            $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
-        } elseif ($Button -eq "WPFOptExperienceRestore") {
-            $optimizationBackupPath = [string]$sync.WPFOptBackupPath.Text
+        switch -Exact ($Button) {
+            "WPFOptExperienceApply" {
+                $optimizationSetting = [string]$sync.WPFOptExperienceSetting.SelectedItem.Tag
+                $optimizationState = [string]$sync.WPFOptExperienceState.SelectedItem.Tag
+                # Apply always creates a fresh timestamped restore point.
+                $optimizationBackupPath = $null
+                $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
+            }
+            "WPFOptExperienceRestore" {
+                $optimizationBackupPath = [string]$sync.WPFOptBackupPath.Text
+                $optimizationPreviewOnly = [bool]$sync.OptimizationPreviewOnly.IsChecked
+            }
+            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairSFCScan" } {
+                $optimizationPreviewOnly = [bool]$sync.WPFOptRepairPreviewOnly.IsChecked
+            }
+            { $_ -in "WPFOptNetworkFlushDNS", "WPFOptNetworkResetWinsock", "WPFOptNetworkResetTCPIP" } {
+                $optimizationPreviewOnly = [bool]$sync.WPFOptNetworkPreviewOnly.IsChecked
+            }
         }
 
-        $confirmationText = switch ($Button) {
-            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairDISMCheckHealth", "WPFOptRepairDISMScanHealth", "WPFOptRepairSFCScan" } {
-                "Windows repair tools will inspect or repair system files. This can take several minutes. Continue?"
+        $confirmationText = switch -Exact ($Button) {
+            { $_ -in "WPFOptRepairDISMRestoreHealth", "WPFOptRepairSFCScan" } {
+                if (-not $optimizationPreviewOnly) {
+                    "RestoreHealth and SFC can modify Windows system files and may take several minutes. Continue?"
+                }
             }
             "WPFOptExperienceApply" {
                 if (-not $optimizationPreviewOnly) {
@@ -75,16 +87,22 @@ function Invoke-WPFButton {
                 }
             }
             "WPFOptExperienceRestore" {
-                "Restore Windows experience registry values from the selected backup file?"
+                if (-not $optimizationPreviewOnly) {
+                    "Restore Windows experience registry values from the selected backup file?"
+                }
             }
             "WPFOptNetworkFlushDNS" {
-                "Clear the local DNS resolver cache?"
+                if (-not $optimizationPreviewOnly) { "Clear the local DNS resolver cache?" }
             }
             "WPFOptNetworkResetWinsock" {
-                "Reset the Winsock catalog? Some network applications may need restarting."
+                if (-not $optimizationPreviewOnly) {
+                    "Reset the Winsock catalog? Some network applications may need restarting."
+                }
             }
             "WPFOptNetworkResetTCPIP" {
-                "Reset TCP/IP settings? A restart may be required and custom network settings may be affected."
+                if (-not $optimizationPreviewOnly) {
+                    "Reset TCP/IP settings? A restart may be required and static IP settings may be affected."
+                }
             }
         }
         if (-not [string]::IsNullOrWhiteSpace($confirmationText)) {

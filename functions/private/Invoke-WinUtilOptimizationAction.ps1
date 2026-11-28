@@ -57,7 +57,7 @@ function Invoke-WinUtilOptimizationAction {
                 }
                 $status = "Running $operation. This may take several minutes..."
                 Step-WinUtilJob -Status $status -State "Indeterminate"
-                $result = Invoke-WinUtilSystemRepair -Operation $operation -Confirm:$false
+                $result = Invoke-WinUtilSystemRepair -Operation $operation -Confirm:$false -WhatIf:$PreviewOnly
             }
             "WPFOptExperienceApply" {
                 if ([string]::IsNullOrWhiteSpace($Setting) -or [string]::IsNullOrWhiteSpace($State)) {
@@ -66,16 +66,7 @@ function Invoke-WinUtilOptimizationAction {
                 $status = if ($PreviewOnly) { "Previewing $Setting..." } else { "Applying $Setting..." }
                 Step-WinUtilJob -Status $status -State "Indeterminate"
                 $result = Set-WinUtilExperience -Setting $Setting -State $State -BackupPath $BackupPath -Confirm:$false -WhatIf:$PreviewOnly
-                if ($PreviewOnly) {
-                    $result = [pscustomobject]@{
-                        Setting = $Setting
-                        RequestedState = $State
-                        PreviewOnly = $true
-                        ChangesApplied = $false
-                        BackupCreated = $false
-                        Message = "Preview only: no registry values were changed and no backup was written."
-                    }
-                } elseif ($result) {
+                if (-not $PreviewOnly -and $result) {
                     $backupResult = $result.BackupPath
                 }
             }
@@ -83,40 +74,36 @@ function Invoke-WinUtilOptimizationAction {
                 if ([string]::IsNullOrWhiteSpace($BackupPath)) {
                     throw "Select a JSON backup file before restoring."
                 }
-                $status = "Restoring Windows experience settings..."
+                $status = if ($PreviewOnly) { "Previewing the selected backup..." } else { "Restoring Windows experience settings..." }
                 Step-WinUtilJob -Status $status -State "Indeterminate"
-                Restore-WinUtilExperienceBackup -Path $BackupPath -Confirm:$false
-                $result = [pscustomobject]@{
-                    Restored = $true
-                    BackupPath = $BackupPath
-                    CompletedAt = Get-Date
-                    Message = "Saved registry values were restored from the selected backup."
-                }
+                $result = Restore-WinUtilExperienceBackup -Path $BackupPath -Confirm:$false -WhatIf:$PreviewOnly
             }
             "WPFOptNetworkFlushDNS" {
-                $status = "Flushing the DNS resolver cache..."
+                $status = if ($PreviewOnly) { "Previewing DNS cache operation..." } else { "Flushing the DNS resolver cache..." }
                 Step-WinUtilJob -Status $status -State "Indeterminate"
-                $result = Invoke-WinUtilNetworkRepair -Operation "FlushDNS" -Confirm:$false
+                $result = Invoke-WinUtilNetworkRepair -Operation "FlushDNS" -Confirm:$false -WhatIf:$PreviewOnly
             }
             "WPFOptNetworkResetWinsock" {
-                $status = "Resetting Winsock. A restart may be required..."
+                $status = if ($PreviewOnly) { "Previewing Winsock reset..." } else { "Resetting Winsock. A restart may be required..." }
                 Step-WinUtilJob -Status $status -State "Indeterminate"
-                $result = Invoke-WinUtilNetworkRepair -Operation "ResetWinsock" -Confirm:$false
+                $result = Invoke-WinUtilNetworkRepair -Operation "ResetWinsock" -Confirm:$false -WhatIf:$PreviewOnly
             }
             "WPFOptNetworkResetTCPIP" {
-                $status = "Resetting TCP/IP. A restart may be required..."
+                $status = if ($PreviewOnly) { "Previewing TCP/IP reset..." } else { "Resetting TCP/IP. A restart may be required..." }
                 Step-WinUtilJob -Status $status -State "Indeterminate"
-                $result = Invoke-WinUtilNetworkRepair -Operation "ResetTCPIP" -Confirm:$false
+                $result = Invoke-WinUtilNetworkRepair -Operation "ResetTCPIP" -Confirm:$false -WhatIf:$PreviewOnly
             }
             default {
                 throw "Unknown Optimization action: $Button"
             }
         }
 
-        $output = if ($null -eq $result) { "No output was returned." } else {
-            ConvertTo-Json -InputObject $result -Depth 8
+        $output = Format-WinUtilOptimizationReport -Button $Button -Result $result
+        if ($null -ne $result -and $result.PSObject.Properties.Name -contains "Success" -and -not $result.Success) {
+            throw "$operationName returned exit code $($result.ExitCode). Review the report and Windows logs."
         }
-        $status = if ($PreviewOnly -and $Button -eq "WPFOptExperienceApply") {
+
+        $status = if ($PreviewOnly) {
             "Preview completed. No changes were made."
         } else {
             "Completed: $operationName"
@@ -141,7 +128,13 @@ function Invoke-WinUtilOptimizationAction {
         }
     } catch {
         $errorText = $_.Exception.Message
-        $status = "Failed: $errorText"
+        if ($null -ne $result) {
+            $report = Format-WinUtilOptimizationReport -Button $Button -Result $result
+            if (-not [string]::IsNullOrWhiteSpace($report)) {
+                $errorText += [Environment]::NewLine + [Environment]::NewLine + $report
+            }
+        }
+        $status = "Failed: $($_.Exception.Message)"
         Step-WinUtilJob -Status $status -State "Error" -Overlay "warning"
         Invoke-WPFUIThread -Async -Parameters @{
             Text = $errorText

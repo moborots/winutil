@@ -134,7 +134,6 @@ function Invoke-WinUtilSystemRepair {
         [ValidateSet("DISMCheckHealth", "DISMScanHealth", "DISMRestoreHealth", "SFCScan")]
         [string]$Operation
     )
-    if (-not (Test-WinUtilAdministrator)) { throw "Run this repair operation from an elevated PowerShell session." }
 
     $exe = Join-Path $env:SystemRoot "System32\dism.exe"
     $arguments = switch ($Operation) {
@@ -143,17 +142,44 @@ function Invoke-WinUtilSystemRepair {
         "DISMRestoreHealth" { @("/Online", "/Cleanup-Image", "/RestoreHealth") }
         "SFCScan" { $exe = Join-Path $env:SystemRoot "System32\sfc.exe"; @("/scannow") }
     }
-    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Run $Operation")) {
-        Write-Host "Running $Operation. This may take several minutes..." -ForegroundColor Cyan
-        & $exe @arguments
-        $exitCode = $LASTEXITCODE
-        $result = [pscustomobject]@{
-            Operation = $Operation; Executable = $exe; ExitCode = $exitCode
-            Success = ($exitCode -eq 0); CompletedAt = Get-Date
+    $readOnly = $Operation -in @("DISMCheckHealth", "DISMScanHealth")
+    $action = if ($readOnly) { "Run read-only $Operation health check" } else { "Run system repair $Operation" }
+
+    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, $action)) {
+        if ($WhatIfPreference) {
+            return [pscustomobject]@{
+                Operation = $Operation
+                Executable = $exe
+                Arguments = @($arguments)
+                PreviewOnly = $true
+                Executed = $false
+                ChangesSystemFiles = -not $readOnly
+                Message = "Preview only: no DISM or SFC process was started."
+            }
         }
-        if ($exitCode -ne 0) { Write-Warning "$Operation returned exit code $exitCode. Review Windows servicing logs." }
-        $result
+        return
     }
+
+    if (-not (Test-WinUtilAdministrator)) {
+        throw "Run this operation from an elevated PowerShell session."
+    }
+
+    Write-Host "Running $Operation. This may take several minutes..." -ForegroundColor Cyan
+    & $exe @arguments
+    $exitCode = $LASTEXITCODE
+    $result = [pscustomobject]@{
+        Operation = $Operation
+        Executable = $exe
+        Arguments = @($arguments)
+        ExitCode = $exitCode
+        Success = ($exitCode -eq 0)
+        ChangesSystemFiles = -not $readOnly
+        CompletedAt = Get-Date
+    }
+    if ($exitCode -ne 0) {
+        Write-Warning "$Operation returned exit code $exitCode. Review the Windows servicing or SFC logs."
+    }
+    $result
 }
 
 function Set-WinUtilExperience {
@@ -185,41 +211,81 @@ function Set-WinUtilExperience {
             @{ Path = "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"; Name = "SubscribedContent-353696Enabled"; EnableValue = 1; DisableValue = 0 }
         )
     }
+
     $changes = @()
     foreach ($entry in $definitions[$Setting]) {
-        $exists = $false; $oldValue = $null
+        $exists = $false
+        $oldValue = $null
         if (Test-Path -LiteralPath $entry.Path) {
             $current = Get-ItemProperty -LiteralPath $entry.Path -Name $entry.Name -ErrorAction SilentlyContinue
-            if ($null -ne $current) { $oldValue = $current.($entry.Name); $exists = $true }
+            if ($null -ne $current) {
+                $oldValue = $current.($entry.Name)
+                $exists = $true
+            }
         }
         $newValue = $entry.DisableValue
         if ($State -eq "Enable") { $newValue = $entry.EnableValue }
         $changes += [pscustomobject]@{
-            Path = $entry.Path; Name = $entry.Name; Existed = $exists
-            OldValue = $oldValue; NewValue = $newValue; Type = "DWord"
+            Path = $entry.Path
+            Name = $entry.Name
+            Existed = $exists
+            OldValue = $oldValue
+            NewValue = $newValue
+            Type = "DWord"
         }
     }
+
     if ([string]::IsNullOrWhiteSpace($BackupPath)) {
         $folder = Join-Path $env:LOCALAPPDATA "winutil\backups"
         $BackupPath = Join-Path $folder ("experience-{0}.json" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"))
     }
 
-    if ($PSCmdlet.ShouldProcess($Setting, "Set Windows experience preference to $State; backup: $BackupPath")) {
-        if (Test-Path -LiteralPath $BackupPath) {
-            throw "Backup file already exists. Choose a different backup path to avoid overwriting an earlier restore point."
+    $action = "Set per-user Windows experience preference to $State; save backup to $BackupPath"
+    if (-not $PSCmdlet.ShouldProcess($Setting, $action)) {
+        if ($WhatIfPreference) {
+            return [pscustomobject]@{
+                Setting = $Setting
+                State = $State
+                PreviewOnly = $true
+                ChangesApplied = $false
+                BackupCreated = $false
+                BackupPath = $BackupPath
+                Changes = @($changes)
+                Message = "Preview only: no registry values were changed and no backup was written."
+            }
         }
-        $folder = Split-Path -Parent $BackupPath
-        if ($folder -and -not (Test-Path $folder)) { New-Item -Path $folder -ItemType Directory -Force | Out-Null }
-        [pscustomobject]@{ Setting = $Setting; StateBeforeChange = $changes; CreatedAt = Get-Date } |
-            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
-        foreach ($change in $changes) {
-            if (-not (Test-Path -LiteralPath $change.Path)) { New-Item -Path $change.Path -Force | Out-Null }
-            New-ItemProperty -LiteralPath $change.Path -Name $change.Name -Value $change.NewValue -PropertyType DWord -Force | Out-Null
+        return
+    }
+
+    if (Test-Path -LiteralPath $BackupPath) {
+        throw "Backup file already exists. Choose a different backup path to avoid overwriting an earlier restore point."
+    }
+    $folder = Split-Path -Parent $BackupPath
+    if ($folder -and -not (Test-Path -LiteralPath $folder)) {
+        New-Item -Path $folder -ItemType Directory -Force | Out-Null
+    }
+
+    [pscustomobject]@{
+        Setting = $Setting
+        StateBeforeChange = $changes
+        CreatedAt = Get-Date
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
+
+    foreach ($change in $changes) {
+        if (-not (Test-Path -LiteralPath $change.Path)) {
+            New-Item -Path $change.Path -Force | Out-Null
         }
-        [pscustomobject]@{
-            Setting = $Setting; State = $State; BackupPath = $BackupPath
-            RestartExplorerRecommended = $true; Applied = $true
-        }
+        New-ItemProperty -LiteralPath $change.Path -Name $change.Name -Value $change.NewValue -PropertyType DWord -Force | Out-Null
+    }
+
+    [pscustomobject]@{
+        Setting = $Setting
+        State = $State
+        BackupPath = $BackupPath
+        Changes = @($changes)
+        RestartExplorerRecommended = $true
+        Applied = $true
+        CompletedAt = Get-Date
     }
 }
 
@@ -230,35 +296,112 @@ function Restore-WinUtilExperienceBackup {
         [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
         [string]$Path
     )
+
     $backup = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
-    $allowedValues = @(
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced|LaunchTo",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer|ShowRecent",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer|ShowFrequent",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo|Enabled",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-338393Enabled",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-353694Enabled",
-        "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-353696Enabled"
-    )
-    $backupItems = @($backup.StateBeforeChange)
-    if ($backup.Setting -notin @("ExplorerThisPC", "ExplorerRecent", "AdvertisingId", "ConsumerSuggestions") -or $backupItems.Count -eq 0) {
+    $allowedValues = @{
+        ExplorerThisPC = @{
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced|LaunchTo" = @(1, 2)
+        }
+        ExplorerRecent = @{
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer|ShowRecent" = @(0, 1)
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer|ShowFrequent" = @(0, 1)
+        }
+        AdvertisingId = @{
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo|Enabled" = @(0, 1)
+        }
+        ConsumerSuggestions = @{
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-338393Enabled" = @(0, 1)
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-353694Enabled" = @(0, 1)
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-353696Enabled" = @(0, 1)
+        }
+    }
+
+    $setting = [string]$backup.Setting
+    if (-not $allowedValues.ContainsKey($setting) -or $null -eq $backup.StateBeforeChange) {
         throw "The selected file is not a valid MOBOROTS Windows experience backup."
     }
+
+    $expected = $allowedValues[$setting]
+    $backupItems = @($backup.StateBeforeChange)
+    if ($backupItems.Count -ne $expected.Count) {
+        throw "The backup does not contain the complete set of values for $setting. No values were restored."
+    }
+
+    $seen = @{}
+    $restoreActions = @()
     foreach ($item in $backupItems) {
+        if ($null -eq $item -or $item.Path -isnot [string] -or $item.Name -isnot [string]) {
+            throw "The backup contains an invalid registry entry. No values were restored."
+        }
+
         $key = "$($item.Path)|$($item.Name)"
-        if ($key -notin $allowedValues -or $item.Type -ne "DWord" -or $null -eq $item.Existed) {
-            throw "The backup contains an unsupported registry value. No values were restored."
+        if (-not $expected.ContainsKey($key) -or $seen.ContainsKey($key)) {
+            throw "The backup contains an unsupported or duplicate registry value. No values were restored."
+        }
+        if ($item.Type -ne "DWord" -or $item.Existed -isnot [bool]) {
+            throw "The backup contains an unsupported registry value type or state. No values were restored."
+        }
+
+        $validValues = @($expected[$key])
+        if ($item.NewValue -is [bool] -or $item.NewValue -isnot [System.ValueType] -or [double]$item.NewValue -notin $validValues) {
+            throw "The backup contains an invalid target value. No values were restored."
+        }
+        if ($item.Existed) {
+            if ($item.OldValue -is [bool] -or $item.OldValue -isnot [System.ValueType] -or [double]$item.OldValue -notin $validValues) {
+                throw "The backup contains an invalid previous value. No values were restored."
+            }
+        } elseif ($null -ne $item.OldValue) {
+            throw "The backup contains an unexpected previous value. No values were restored."
+        }
+
+        $seen[$key] = $true
+        $restoreActions += [pscustomobject]@{
+            Path = $item.Path
+            Name = $item.Name
+            Existed = [bool]$item.Existed
+            OldValue = $item.OldValue
+            Type = "DWord"
+            Action = if ($item.Existed) { "Restore value" } else { "Remove value (it did not exist before the change)" }
         }
     }
-    foreach ($item in $backupItems) {
-        if ($PSCmdlet.ShouldProcess("$($item.Path)\$($item.Name)", "Restore previous registry value")) {
-            if ($item.Existed) {
-                if (-not (Test-Path -LiteralPath $item.Path)) { New-Item -Path $item.Path -Force | Out-Null }
-                New-ItemProperty -LiteralPath $item.Path -Name $item.Name -Value $item.OldValue -PropertyType DWord -Force | Out-Null
-            } else {
-                Remove-ItemProperty -LiteralPath $item.Path -Name $item.Name -ErrorAction SilentlyContinue
+
+    if ($seen.Count -ne $expected.Count) {
+        throw "The backup is incomplete. No values were restored."
+    }
+
+    if (-not $PSCmdlet.ShouldProcess($Path, "Restore the previous $setting registry values")) {
+        if ($WhatIfPreference) {
+            return [pscustomobject]@{
+                Setting = $setting
+                BackupPath = $Path
+                PreviewOnly = $true
+                Restored = $false
+                Changes = @($restoreActions)
+                Message = "Preview only: the backup was validated, but no registry values were changed."
             }
         }
+        return
+    }
+
+    foreach ($item in $restoreActions) {
+        if ($item.Existed) {
+            if (-not (Test-Path -LiteralPath $item.Path)) {
+                New-Item -Path $item.Path -Force | Out-Null
+            }
+            New-ItemProperty -LiteralPath $item.Path -Name $item.Name -Value $item.OldValue -PropertyType DWord -Force | Out-Null
+        } else {
+            Remove-ItemProperty -LiteralPath $item.Path -Name $item.Name -ErrorAction SilentlyContinue
+        }
+    }
+
+    [pscustomobject]@{
+        Setting = $setting
+        BackupPath = $Path
+        Restored = $true
+        PreviewOnly = $false
+        Changes = @($restoreActions)
+        CompletedAt = Get-Date
+        Message = "The validated previous registry values were restored."
     }
 }
 
@@ -269,20 +412,46 @@ function Invoke-WinUtilNetworkRepair {
         [ValidateSet("FlushDNS", "ResetWinsock", "ResetTCPIP")]
         [string]$Operation
     )
-    if (-not (Test-WinUtilAdministrator)) { throw "Run this network repair operation from an elevated PowerShell session." }
 
     $command = switch ($Operation) {
         "FlushDNS" { @{ File = (Join-Path $env:SystemRoot "System32\ipconfig.exe"); Args = @("/flushdns"); Reboot = $false } }
         "ResetWinsock" { @{ File = (Join-Path $env:SystemRoot "System32\netsh.exe"); Args = @("winsock", "reset"); Reboot = $true } }
         "ResetTCPIP" { @{ File = (Join-Path $env:SystemRoot "System32\netsh.exe"); Args = @("int", "ip", "reset"); Reboot = $true } }
     }
-    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, $Operation)) {
-        $arguments = $command.Args
-        & $command.File @arguments
-        $exitCode = $LASTEXITCODE
-        [pscustomobject]@{
-            Operation = $Operation; ExitCode = $exitCode; Success = ($exitCode -eq 0)
-            RebootRecommended = $command.Reboot; CompletedAt = Get-Date
+
+    if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, $Operation)) {
+        if ($WhatIfPreference) {
+            return [pscustomobject]@{
+                Operation = $Operation
+                Executable = $command.File
+                Arguments = @($command.Args)
+                PreviewOnly = $true
+                Executed = $false
+                RebootRecommended = $command.Reboot
+                Message = "Preview only: no network command was executed."
+            }
         }
+        return
     }
+
+    if (-not (Test-WinUtilAdministrator)) {
+        throw "Run this network repair operation from an elevated PowerShell session."
+    }
+
+    $arguments = $command.Args
+    & $command.File @arguments
+    $exitCode = $LASTEXITCODE
+    $result = [pscustomobject]@{
+        Operation = $Operation
+        Executable = $command.File
+        Arguments = @($arguments)
+        ExitCode = $exitCode
+        Success = ($exitCode -eq 0)
+        RebootRecommended = $command.Reboot
+        CompletedAt = Get-Date
+    }
+    if ($exitCode -ne 0) {
+        Write-Warning "$Operation returned exit code $exitCode. Review the command output and Windows network configuration."
+    }
+    $result
 }

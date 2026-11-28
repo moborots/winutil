@@ -162,6 +162,8 @@ Describe "XAML document" {
             "WPFTab4",
             "WPFTab5",
             "WPFTab6",
+            "WPFTab7",
+            "WPFTab7BT",
             "WPFTab1BT",
             "WPFTab2BT",
             "WPFTab3BT",
@@ -308,7 +310,8 @@ Describe "XAML document" {
             "WPFTab3:Config",
             "WPFTab4:Updates",
             "WPFTab5:Win11ISO",
-            "WPFTab6:AppX"
+            "WPFTab6:AppX",
+            "WPFTab7:Optimization"
         )
 
         if (@($actualTabs).Count -ne $expectedTabs.Count) {
@@ -323,6 +326,46 @@ Describe "XAML document" {
     }
 
 
+
+    It "contains the Optimization controls and separates read-only health checks from changing actions" {
+        $optimizationTab = $script:xaml.SelectSingleNode('//*[local-name()="TabItem"][@Name="WPFTab7"]')
+        $optimizationTab | Should -Not -BeNullOrEmpty
+
+        $requiredOptimizationControls = @(
+            "WPFOptStartupRefresh",
+            "WPFOptResourcesRefresh",
+            "WPFOptNetworkRefresh",
+            "WPFOptRepairDISMCheckHealth",
+            "WPFOptRepairDISMScanHealth",
+            "WPFOptRepairDISMRestoreHealth",
+            "WPFOptRepairSFCScan",
+            "WPFOptRepairPreviewOnly",
+            "WPFOptExperienceSetting",
+            "WPFOptExperienceState",
+            "OptimizationPreviewOnly",
+            "WPFOptBackupPath",
+            "WPFOptExperienceApply",
+            "WPFOptBrowseBackup",
+            "WPFOptExperienceRestore",
+            "WPFOptNetworkFlushDNS",
+            "WPFOptNetworkResetWinsock",
+            "WPFOptNetworkResetTCPIP",
+            "WPFOptNetworkPreviewOnly",
+            "WPFOptStatus",
+            "WPFOptProgress",
+            "WPFOptOutput"
+        )
+
+        foreach ($controlName in $requiredOptimizationControls) {
+            $optimizationTab.SelectSingleNode(".//*[@Name='$controlName']") | Should -Not -BeNullOrEmpty -Because $controlName
+        }
+
+        $healthDescription = $optimizationTab.SelectSingleNode('.//*[local-name()="TextBlock"][contains(@Text,"read-only diagnostics")]')
+        $healthDescription | Should -Not -BeNullOrEmpty
+        $optimizationTab.SelectSingleNode('.//*[local-name()="CheckBox"][@Name="WPFOptRepairPreviewOnly"]') | Should -Not -BeNullOrEmpty
+        $optimizationTab.SelectSingleNode('.//*[local-name()="CheckBox"][@Name="WPFOptNetworkPreviewOnly"]') | Should -Not -BeNullOrEmpty
+        $optimizationTab.SelectSingleNode('.//*[local-name()="TextBox"][@Name="WPFOptOutput"]/@TextWrapping').Value | Should -Be "Wrap"
+    }
 
     It "centers top bar controls vertically" {
         $navPanel = $script:xaml.SelectSingleNode('//*[local-name()="StackPanel"][@Name="NavDockPanel"]')

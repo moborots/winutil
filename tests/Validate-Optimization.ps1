@@ -16,6 +16,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $powerShellFiles = @(
     "functions/public/Invoke-WinUtilOptimization.ps1",
     "functions/private/Invoke-WinUtilOptimizationAction.ps1",
+    "functions/private/Format-WinUtilOptimizationReport.ps1",
     "functions/public/Invoke-WPFButton.ps1",
     "functions/private/Initialize-WinUtilTabContent.ps1",
     "functions/private/Start-WinUtilUserInterface.ps1"
@@ -61,8 +62,9 @@ $requiredControls = @(
     "WPFOptStartupRefresh", "WPFOptResourcesRefresh", "WPFOptNetworkRefresh",
     "WPFOptRepairDISMCheckHealth", "WPFOptRepairDISMScanHealth",
     "WPFOptRepairDISMRestoreHealth", "WPFOptRepairSFCScan",
+    "WPFOptRepairPreviewOnly",
     "WPFOptExperienceSetting", "WPFOptExperienceState", "OptimizationPreviewOnly",
-    "WPFOptBackupPath", "WPFOptExperienceApply", "WPFOptBrowseBackup",
+    "WPFOptNetworkPreviewOnly", "WPFOptBackupPath", "WPFOptExperienceApply", "WPFOptBrowseBackup",
     "WPFOptExperienceRestore", "WPFOptNetworkFlushDNS",
     "WPFOptNetworkResetWinsock", "WPFOptNetworkResetTCPIP",
     "WPFOptStatus", "WPFOptProgress", "WPFOptOutput"
@@ -90,6 +92,15 @@ if ($routerText -notmatch '"WPFOpt\*"') {
     throw "Optimization action wildcard is missing from Invoke-WPFButtonAction."
 }
 Write-Host "PASS Optimization action routing" -ForegroundColor Green
+
+$actionText = Get-Content -LiteralPath (Join-Path $root "functions/private/Invoke-WinUtilOptimizationAction.ps1") -Raw
+if ($actionText -notmatch 'Format-WinUtilOptimizationReport') {
+    throw "Optimization actions are not using the human-readable report formatter."
+}
+if ($actionText -notmatch '-WhatIf:$PreviewOnly') {
+    throw "Optimization changing actions do not pass PreviewOnly through to ShouldProcess."
+}
+Write-Host "PASS readable reports and preview routing" -ForegroundColor Green
 
 $compileText = Get-Content -LiteralPath (Join-Path $root "Compile.ps1") -Raw
 if ($compileText -notmatch 'Get-ChildItem\s+-Path\s+functions\s+-Recurse') {
