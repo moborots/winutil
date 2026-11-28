@@ -7,7 +7,7 @@ BeforeAll {
     . (Join-Path $script:repoRoot "functions\public\Invoke-WPFButton.ps1")
 
     function Start-WinUtilJob {
-        param([string]$Name, [scriptblock]$ScriptBlock, [hashtable]$Parameters)
+        param([string]$Name, [scriptblock]$ScriptBlock, [hashtable]$Parameters, [scriptblock]$OnError)
     }
     function Step-WinUtilJob {
         param([string]$Status, [int]$Percent, [string]$State, [string]$Overlay, [switch]$Hide)
@@ -48,6 +48,7 @@ Describe "Work button preflight" {
                 Name = $Name
                 ScriptBlock = $ScriptBlock
                 Parameters = $Parameters
+                OnError = $OnError
             }
         }
     }

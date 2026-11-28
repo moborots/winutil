@@ -54,7 +54,23 @@ function Invoke-WPFButton {
     $optimizationState = $null
     $optimizationBackupPath = $null
     $optimizationPreviewOnly = $false
+    $optimizationErrorHandler = $null
     if ($Button -like "WPFOpt*") {
+        $optimizationErrorHandler = {
+            param($ErrorRecord)
+            $errorText = $ErrorRecord.Exception.Message
+            if ([string]::IsNullOrWhiteSpace($errorText)) { $errorText = $ErrorRecord.ToString() }
+            $status = "Failed: $errorText"
+            Invoke-WPFUIThread -Async -Parameters @{ Text = $errorText; Status = $status } -ScriptBlock {
+                param($Text, $Status)
+                if ($sync.WPFOptOutput) { $sync.WPFOptOutput.Text = $Text }
+                if ($sync.WPFOptStatus) { $sync.WPFOptStatus.Text = $Status }
+                if ($sync.WPFOptProgress) {
+                    $sync.WPFOptProgress.IsIndeterminate = $false
+                    $sync.WPFOptProgress.Value = 0
+                }
+            }
+        }
         switch -Exact ($Button) {
             "WPFOptExperienceApply" {
                 $optimizationSetting = [string]$sync.WPFOptExperienceSetting.SelectedItem.Tag
@@ -137,7 +153,7 @@ function Invoke-WPFButton {
         if ($Button -eq "WPFInstallUpgrade") {
             $jobParameters.ManagerPreference = $sync.preferences.packagemanager
         }
-        Start-WinUtilJob -Name (Get-WinUtilButtonLabel -Button $Button) -QueueIfBusy -Parameters $jobParameters -ScriptBlock {
+        Start-WinUtilJob -Name (Get-WinUtilButtonLabel -Button $Button) -QueueIfBusy -Parameters $jobParameters -OnError $optimizationErrorHandler -ScriptBlock {
             param($Button, $UpdatesDisableConfirmed, $ManagerPreference, $OptimizationSetting, $OptimizationState, $OptimizationBackupPath, $OptimizationPreviewOnly)
 
             Invoke-WPFButtonAction -Button $Button -UpdatesDisableConfirmed:$UpdatesDisableConfirmed -ManagerPreference $ManagerPreference -OptimizationSetting $OptimizationSetting -OptimizationState $OptimizationState -OptimizationBackupPath $OptimizationBackupPath -OptimizationPreviewOnly:$OptimizationPreviewOnly
