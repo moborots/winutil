@@ -7,14 +7,14 @@ function Format-WinUtilOptimizationReport {
         [object]$Result
     )
 
-    if ($null -eq $Result) {
+    if ($null -eq $Result -and $Button -ne "WPFOptStartupRefresh") {
         return "No report data was returned."
     }
 
     $lines = New-Object System.Collections.Generic.List[string]
     switch -Exact ($Button) {
         "WPFOptStartupRefresh" {
-            $entries = @($Result)
+            $entries = if ($null -eq $Result) { @() } else { @($Result) }
             $lines.Add("Startup entries: $($entries.Count)")
             if ($entries.Count -eq 0) {
                 $lines.Add("No Run/RunOnce or Startup-folder entries were found.")

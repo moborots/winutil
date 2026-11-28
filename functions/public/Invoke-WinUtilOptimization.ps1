@@ -262,20 +262,20 @@ function Set-WinUtilExperience {
     }
     $folder = Split-Path -Parent $BackupPath
     if ($folder -and -not (Test-Path -LiteralPath $folder)) {
-        New-Item -Path $folder -ItemType Directory -Force | Out-Null
+        New-Item -Path $folder -ItemType Directory -Force -ErrorAction Stop | Out-Null
     }
 
     [pscustomobject]@{
         Setting = $Setting
         StateBeforeChange = $changes
         CreatedAt = Get-Date
-    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8 -ErrorAction Stop
 
     foreach ($change in $changes) {
         if (-not (Test-Path -LiteralPath $change.Path)) {
-            New-Item -Path $change.Path -Force | Out-Null
+            New-Item -Path $change.Path -Force -ErrorAction Stop | Out-Null
         }
-        New-ItemProperty -LiteralPath $change.Path -Name $change.Name -Value $change.NewValue -PropertyType DWord -Force | Out-Null
+        New-ItemProperty -LiteralPath $change.Path -Name $change.Name -Value $change.NewValue -PropertyType DWord -Force -ErrorAction Stop | Out-Null
     }
 
     [pscustomobject]@{
@@ -386,11 +386,16 @@ function Restore-WinUtilExperienceBackup {
     foreach ($item in $restoreActions) {
         if ($item.Existed) {
             if (-not (Test-Path -LiteralPath $item.Path)) {
-                New-Item -Path $item.Path -Force | Out-Null
+                New-Item -Path $item.Path -Force -ErrorAction Stop | Out-Null
             }
-            New-ItemProperty -LiteralPath $item.Path -Name $item.Name -Value $item.OldValue -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -LiteralPath $item.Path -Name $item.Name -Value ([int]$item.OldValue) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
         } else {
-            Remove-ItemProperty -LiteralPath $item.Path -Name $item.Name -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $item.Path) {
+                $current = Get-ItemProperty -LiteralPath $item.Path -Name $item.Name -ErrorAction SilentlyContinue
+                if ($null -ne $current) {
+                    Remove-ItemProperty -LiteralPath $item.Path -Name $item.Name -ErrorAction Stop
+                }
+            }
         }
     }
 

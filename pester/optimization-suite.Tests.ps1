@@ -24,6 +24,13 @@ Describe "Optimization report formatting" {
         $report | Should -Not -Match '"Name"\s*:'
     }
 
+    It "reports an empty startup inventory clearly" {
+        $report = Format-WinUtilOptimizationReport -Button "WPFOptStartupRefresh" -Result @()
+
+        $report | Should -Match "Startup entries: 0"
+        $report | Should -Match "No Run/RunOnce or Startup-folder entries were found"
+    }
+
     It "renders resource metrics and disk information" {
         $snapshot = [pscustomobject]@{
             ComputerName = "TEST-PC"
